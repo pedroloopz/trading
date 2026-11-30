@@ -1,0 +1,17 @@
+{
+  "name": "Painel de entrada",
+  "short_name": "Painel",
+  "description": "Veredito, ficha de entrada e gráfico para perpétuos da BingX",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#141517",
+  "theme_color": "#141517",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

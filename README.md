@@ -31,3 +31,7 @@ valida os parâmetros e guarda as respostas em cache por alguns segundos.
 - **Favoritos**, **Copiar ordem** e **Risco e parâmetros** ficam salvos só no aparelho.
 
 Ferramenta de análise. Não é recomendação de investimento.
+
+## Instalar como app no celular
+Abra o painel no Chrome do celular → menu ⋮ → **Instalar app** (ou **Adicionar à tela inicial**).
+No iPhone: Safari → Compartilhar → **Adicionar à Tela de Início**.
