@@ -20,7 +20,7 @@ de `https://pedroloopz.github.io`.
 
 ## Instalação (uma vez, dá para fazer pelo celular)
 
-### 1. Ponte na Cloudflare (~5 min)
+### 1. Ponte na Cloudflare (já feita: deploy automático pelo GitHub, pasta `worker/`)
 1. Entre em **dash.cloudflare.com** (crie a conta grátis se não tiver).
 2. Menu **Compute (Workers)** → **Workers & Pages** → **Create** → **Create Worker**.
 3. Nome: `gemini-neon-ponte` → **Deploy**.
@@ -32,9 +32,9 @@ de `https://pedroloopz.github.io`.
 2. **Source:** Deploy from a branch → **Branch:** `main` / `/ (root)` → **Save**.
 3. Em 1–2 min o painel fica em `https://pedroloopz.github.io/trading/`.
 
-### 3. Primeiro acesso
-Abra o painel → ele pede o endereço do Worker → cole → **Salvar e testar**. Fica salvo naquele aparelho
-(em outro aparelho, cole de novo).
+### 3. Pronto
+A ponte já está em `https://gemini-neon-ponte.pedroloopz.workers.dev` e vem configurada no painel.
+Se um dia mudar o endereço, troque em **Risco e parâmetros → Ponte BingX**.
 
 ## Uso
 - **Buscar:** digite o nome e toque em Abrir. Aceita `GOLD`, `XAU`, `OURO`, `NVDA`, `xrp`, `nikkei`…
