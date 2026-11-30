@@ -97,6 +97,14 @@ dialog ol{padding-left:20px;margin:0;display:grid;gap:14px}
 dialog textarea{width:100%;min-height:120px;font:13px "Geist Mono",monospace;resize:vertical}
 .err{color:var(--bear);font-size:13px;min-height:1.2em;margin:8px 0 0}
 a{color:var(--acc)}
+.key{list-style:none;margin:0;padding:10px 12px 12px;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:6px 16px;font-size:13px;color:var(--mute)}
+.key li{display:flex;align-items:center;gap:6px}
+.key b{font-size:11px}
+.sw{flex:none;display:inline-block;width:18px}
+.sw.ln{height:3px;background:var(--c)}
+.sw.dash{height:0;border-top:2px dashed var(--c)}
+.sw.dot{width:8px;height:8px;border-radius:50%;background:var(--mute);margin:0 5px}
+
 .search{display:flex;gap:6px;flex:1 1 280px;max-width:420px}
 .search input{flex:1;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:16px}
 .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
@@ -137,11 +145,21 @@ a{color:var(--acc)}
   <section class="card">
     <div class="fig"><div id="chart"></div></div>
     <div class="bar">
-      <button class="chip" data-ov="band" aria-pressed="true">Banda</button>
+      <button class="chip" data-ov="band" aria-pressed="true">Tendência</button>
       <button class="chip" data-ov="liq" aria-pressed="true">Liquidez</button>
-      <button class="chip" data-ov="struct" aria-pressed="false">Estrutura</button>
+      <button class="chip" data-ov="struct" aria-pressed="false">Rompimentos</button>
       <span class="hint" id="legend"></span>
     </div>
+    <ul class="key" aria-label="Legenda do gráfico">
+      <li><i class="sw ln" style="--c:var(--bull)"></i><i class="sw ln" style="--c:var(--bear)"></i>Linha de tendência: verde = alta, vermelha = baixa (vira stop)</li>
+      <li><b class="up">▲</b><b class="dn">▼</b>Sinal de compra / venda (virada da tendência)</li>
+      <li><i class="sw ln" style="--c:var(--ink)"></i>Sinal: preço em que o sinal saiu</li>
+      <li><i class="sw ln" style="--c:var(--bear)"></i>Stop: onde sair se der errado</li>
+      <li><i class="sw dash" style="--c:var(--bull)"></i>TP1, TP2, TP3: alvos de lucro (sai 33%, 33%, 34%)</li>
+      <li><i class="sw dash" style="--c:var(--mute)"></i>Liquidez: onde há muitos stops acumulados — o preço costuma ser atraído até lá</li>
+      <li><i class="sw dot"></i>Preço furou a liquidez e voltou (sinal de reversão)</li>
+    </ul>
+
   </section>
 
   <aside class="side">
@@ -489,7 +507,7 @@ const Engine = (() => {
         { ok: aligned, label: "Estrutura alinhada" },
         { ok: rrOk, label: t ? `R:R agora ${rrNow.toFixed(2).replace(".", ",")}` : "R:R" },
         { ok: inZone, label: "Na zona de entrada" },
-        { ok: revOk, label: "Sweep confirmando" },
+        { ok: revOk, label: "Liquidez confirma" },
       ] };
   }
 
@@ -629,12 +647,12 @@ const css = (v) => { const p = document.createElement("i"); p.style.color = `var
 const chart = LightweightCharts.createChart($("chart"), { autoSize: true, timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 6 },
   rightPriceScale: { scaleMargins: { top: 0.08, bottom: 0.08 } }, crosshair: { mode: 0 } });
 const cs = chart.addCandlestickSeries({ priceLineVisible: false });
-const trail = chart.addLineSeries({ lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+const trail = chart.addLineSeries({ lineWidth: 3, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
 let lines = [];
 function theme() {
   const ink = css("--ink"), mute = css("--mute"), line = css("--line"), bull = css("--bull"), bear = css("--bear");
-  chart.applyOptions({ layout: { background: { type: "solid", color: css("--panel") }, textColor: mute, fontFamily: "Geist Mono, monospace", fontSize: 11 },
-    grid: { vertLines: { visible: false }, horzLines: { color: line } }, rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false } });
+  chart.applyOptions({ layout: { background: { type: "solid", color: css("--panel") }, textColor: mute, fontFamily: "Geist Mono, monospace", fontSize: 12 },
+    grid: { vertLines: { visible: false }, horzLines: { visible: false } }, rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false } });
   cs.applyOptions({ upColor: bull, downColor: bear, borderVisible: false, wickUpColor: bull, wickDownColor: bear });
   return { ink, mute, bull, bear };
 }
@@ -681,7 +699,7 @@ function render(fit) {
 
   // gráfico
   cs.setData(c.map((b) => ({ ...b, time: T(b.time) })));
-  trail.setData(OV.band ? wv.trail.slice(1).map((p) => ({ time: T(p.time), value: p.value, color: p.trend === 1 ? K.bull : K.bear })) : []);
+  trail.setData(OV.band ? wv.trail.slice(1).map((p, i) => (wv.trail[i].trend !== p.trend ? { time: T(p.time) } : { time: T(p.time), value: p.value, color: p.trend === 1 ? K.bull : K.bear })) : []);
   const mk = wv.flips.slice(-6).map((f, i, a) => ({ time: T(f.time), position: f.dir === "LONG" ? "belowBar" : "aboveBar",
     color: f.dir === "LONG" ? K.bull : K.bear, shape: f.dir === "LONG" ? "arrowUp" : "arrowDown", text: i === a.length - 1 ? (f.dir === "LONG" ? "Compra" : "Venda") : "" }));
   const t0 = c[0].time;
@@ -694,19 +712,19 @@ function render(fit) {
   lines.forEach((l) => cs.removePriceLine(l)); lines = [];
   const L = (price, color, title, style = 2, w = 1) => lines.push(cs.createPriceLine({ price, color, title, lineStyle: style, lineWidth: w, axisLabelVisible: true }));
   if (OV.liq) {
-    lq.above.slice(0, 3).forEach((p) => L(p.level, K.mute, p.touches > 1 ? `BSL ×${p.touches}` : "BSL", 3));
-    lq.below.slice(0, 3).forEach((p) => L(p.level, K.mute, p.touches > 1 ? `SSL ×${p.touches}` : "SSL", 3));
+    lq.above.slice(0, 2).forEach((p) => L(p.level, K.mute, "Liquidez acima", 3));
+    lq.below.slice(0, 2).forEach((p) => L(p.level, K.mute, "Liquidez abaixo", 3));
   }
   if (OV.struct) {
-    L(st.poc, K.mute, "POC", 1);
+    L(st.poc, K.mute, "Mais negociado", 1);
     const b = st.breaks[st.breaks.length - 1];
-    if (b) L(b.level, b.dir === "bull" ? K.bull : K.bear, `${b.kind} ${b.dir === "bull" ? "↑" : "↓"}`, 1);
+    if (b) L(b.level, b.dir === "bull" ? K.bull : K.bear, `${b.kind === "CHoCH" ? "Virada" : "Rompimento"} ${b.dir === "bull" ? "↑" : "↓"}`, 1);
   }
   if (t) {
     const stop = t.hit2 ? t.tp1 : t.hit1 ? t.entry : t.sl;
-    L(t.entry, K.ink, "Sinal", 0, 1);
+    L(t.entry, K.ink, "Sinal", 0, 2);
     L(stop, K.bear, t.hit1 ? "Stop (BE)" : "Stop", 0, 2);
-    [["TP1", t.tp1, t.hit1], ["TP2", t.tp2, t.hit2], ["TP3", t.tp3, t.hit3]].forEach(([n, p, h]) => { if (!h) L(p, K.bull, n, 2, 1); });
+    [["TP1", t.tp1, t.hit1], ["TP2", t.tp2, t.hit2], ["TP3", t.tp3, t.hit3]].forEach(([n, p, h]) => { if (!h) L(p, K.bull, n, 2, 2); });
   }
   $("legend").textContent = t ? `Trade ${t.dir === "LONG" ? "comprado" : "vendido"} desde ${when(t.time)}` : "Sem trade aberto";
   if (fit) { chart.priceScale("right").applyOptions({ autoScale: true }); chart.timeScale().setVisibleLogicalRange({ from: c.length - (innerWidth < 600 ? 70 : 160), to: c.length + 6 }); }
@@ -717,9 +735,9 @@ function render(fit) {
   $("vQual").textContent = `Qualidade ${v.quality}/100 · estrutura ${D.htfLabel} ${st.trend === "bull" ? "de alta" : "de baixa"} · RSI ${fmt(wv.rsi, 0)}`;
   $("vChecks").innerHTML = v.checks.map((k) => `<li class="${k.ok ? "ok" : ""}">${esc(k.label)}</li>`).join("");
   const notes = [];
-  if (t?.wall != null) notes.push(`Pool no caminho em ${fmt(t.wall, pr)}, antes do TP1`);
-  if (t?.snap1 != null) notes.push(`TP1 puxado para antes do pool em ${fmt(t.snap1, pr)}`);
-  if (t?.shield != null) notes.push(`Stop afastado do pool em ${fmt(t.shield, pr)}`);
+  if (t?.wall != null) notes.push(`Liquidez no caminho em ${fmt(t.wall, pr)}, antes do TP1`);
+  if (t?.snap1 != null) notes.push(`TP1 puxado para antes da liquidez em ${fmt(t.snap1, pr)}`);
+  if (t?.shield != null) notes.push(`Stop afastado da liquidez em ${fmt(t.shield, pr)}`);
   if (!notes.length && t) { const m = t.sg === 1 ? lq.above[0] : lq.below[0]; if (m) notes.push(`Próximo alvo de liquidez: ${fmt(m.level, pr)} (${pct(((m.level - px) / px) * 100)})`); }
   $("vNote").textContent = notes.join(" · ");
 
@@ -761,8 +779,8 @@ function renderMore(pr) {
   const { st, lq, wv } = R;
   const ev = [
     ...wv.flips.slice(-8).map((f) => ({ t: f.time, tag: f.dir === "LONG" ? "Compra" : "Venda", cls: f.dir === "LONG" ? "up" : "dn", txt: `Virada da banda (ondas ${D.tf})` })),
-    ...lq.sweeps.filter((s) => s.reversal).slice(-5).map((s) => ({ t: s.time, tag: "Reversão", cls: s.dir === "LONG" ? "up" : "dn", txt: `Liquidez varrida em ${fmt(s.level, pr)} e rejeitada (5m)` })),
-    ...st.breaks.slice(-4).map((b) => ({ t: b.time, tag: b.kind, cls: b.dir === "bull" ? "up" : "dn", txt: `Fechamento rompeu ${fmt(b.level, pr)} (estrutura ${D.htfLabel})` })),
+    ...lq.sweeps.filter((s) => s.reversal).slice(-5).map((s) => ({ t: s.time, tag: "Reversão", cls: s.dir === "LONG" ? "up" : "dn", txt: `Preço furou ${fmt(s.level, pr)}, pegou os stops e voltou (5m)` })),
+    ...st.breaks.slice(-4).map((b) => ({ t: b.time, tag: b.kind === "CHoCH" ? "Virada" : "Rompimento", cls: b.dir === "bull" ? "up" : "dn", txt: `${b.kind === "CHoCH" ? "Tendência virou: fechou além de" : "Tendência confirmada: fechou além de"} ${fmt(b.level, pr)} (estrutura ${D.htfLabel})` })),
   ].sort((a, b) => b.t - a.t).slice(0, 8);
   $("sigList").innerHTML = ev.length ? ev.map((e) => `<div class="sig"><span class="t">${esc(when(e.t))}</span><span class="${e.cls}">${esc(e.tag)}</span><span class="x">${esc(e.txt)}</span></div>`).join("") : `<p class="empty">Nenhum sinal neste trecho.</p>`;
   const b = wv.bt;
