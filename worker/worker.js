@@ -22,11 +22,12 @@ export default {
     };
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     if (req.method !== "GET") return json({ error: "Só GET" }, 405, cors);
-    if (origin && !ALLOWED_ORIGINS.includes(origin)) return json({ error: "Origem não permitida" }, 403, cors);
+    // Só o painel usa a ponte: pedido sem a origem certa (curl, bots, outros sites) é recusado
+    if (!ALLOWED_ORIGINS.includes(origin)) return json({ error: "Origem não permitida" }, 403, cors);
 
     const url = new URL(req.url);
     const route = ROUTES[url.pathname];
-    if (!route) return json({ ok: true, rotas: Object.keys(ROUTES) }, 200, cors);
+    if (!route) return json({ error: "Não encontrado" }, 404, cors);
 
     // Valida parâmetros (nada de repassar texto livre para a BingX)
     const q = new URLSearchParams();
@@ -52,6 +53,7 @@ export default {
       ctx.waitUntil(cache.put(key, res.clone()));
     }
     const out = new Response(res.body, res);
+    out.headers.set("X-Content-Type-Options", "nosniff");
     Object.entries(cors).forEach(([k, v]) => out.headers.set(k, v));
     return out;
   },

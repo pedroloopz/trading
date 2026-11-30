@@ -3,7 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gemini Neon · Painel</title>
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://*.workers.dev; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Painel de entrada</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script src="lightweight-charts.js"></script>
@@ -115,7 +118,7 @@ a{color:var(--acc)}
 <body>
 <div class="wrap">
 <header class="top">
-  <div><span class="brand">Gemini Neon · painel de entrada manual</span><h1><span id="sym">—</span><span class="tf" id="tfTag"></span></h1></div>
+  <div><span class="brand">Painel de entrada manual</span><h1><span id="sym">—</span><span class="tf" id="tfTag"></span></h1></div>
   <div class="quote"><b id="px">—</b><span class="chg" id="chg"></span></div>
   <div class="sp"></div>
   <form id="search" class="search" autocomplete="off" role="search">
@@ -169,7 +172,7 @@ a{color:var(--acc)}
       <label class="f">Passo dos alvos (ATR)<input type="number" id="pStep" min="0.5" max="5" step="0.25"></label>
       <label class="f">Teto do stop (ATR)<input type="number" id="pSl" min="0.8" max="4" step="0.1"></label>
     </div>
-    <div class="row"><button class="btn" id="btnReset">Restaurar padrão</button><button class="btn" id="btnCfg">Ponte BingX</button><span class="small">Salvo neste navegador. Os mesmos valores do bot dão os mesmos níveis.</span></div>
+    <div class="row"><button class="btn" id="btnReset">Restaurar padrão</button><button class="btn" id="btnCfg">Ponte BingX</button><span class="small">Salvo neste navegador. Valores guardados só neste aparelho.</span></div>
   </div></details>
 </section>
 </div>
@@ -182,7 +185,7 @@ a{color:var(--acc)}
   <div class="row"><button class="btn pri" id="wSave">Salvar e testar</button><button class="btn" id="dSample">Ver exemplo</button><button class="btn" id="dClose">Fechar</button></div>
 </dialog>
 <script>
-// ===== Motor Gemini Neon (porta JS do indicators.py, com correções) =====
+// ===== Motor de sinais: Estrutura + Liquidez + Ondas =====
 const Engine = (() => {
   const TZ_OFF = -3 * 3600; // Brasília (sem horário de verão)
 
@@ -197,8 +200,6 @@ const Engine = (() => {
     const s = [...arr].sort((x, y) => x - y), m = s.length >> 1;
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   }
-
-  // ATR de Wilder com teto de gaps (2,5x mediana de 20) — igual ao original
   function atr(c, p = 14) {
     const tr = c.map((b, i) => {
       if (!i) return b.high - b.low;
@@ -396,7 +397,6 @@ const Engine = (() => {
         const b = c[i], s = t.sg;
         const stop = t.hit2 ? t.tp1 : t.hit1 ? t.entry : t.sl;
         const reach = (lvl) => (s === 1 ? b.high >= lvl : b.low <= lvl);
-        // Conservador: no mesmo candle, stop é checado ANTES dos alvos (o original checava alvos primeiro)
         if (s === 1 ? b.low <= stop : b.high >= stop) {
           t.slHit = !t.hit1; t.status = t.hit2 ? "TP2 + trava" : t.hit1 ? "TP1 + BE" : "STOP"; t.exit = stop;
         } else {
@@ -447,7 +447,6 @@ const Engine = (() => {
       x.live = pct(last);
       x.bars = n - 1 - x.i;
     }
-    // Correção: o backtest conta SÓ trades fechados (o original misturava o aberto quando não havia fechados)
     const closed = trades.filter((x) => x.status !== "ABERTO");
     const wins = closed.filter((x) => x.pnl > 0), gp = wins.reduce((s, x) => s + x.pnl, 0);
     const gl = Math.abs(closed.filter((x) => x.pnl <= 0).reduce((s, x) => s + x.pnl, 0));
@@ -494,7 +493,7 @@ const Engine = (() => {
       ] };
   }
 
-  // liqC: candles de 5m (igual ao bot); se não vier, usa os do próprio tempo gráfico
+  // liqC: candles de 5m ; se não vier, usa os do próprio tempo gráfico
   function run(c, htf, o, liqC) {
     const st = structure(htf, o.swingHtf);
     const lq = liquidity(liqC && liqC.length > 60 ? liqC : c, o.swingLiq, o.liqRange);
@@ -514,7 +513,7 @@ const store = {
   set(k, v) { try { localStorage.setItem("gnp_" + k, JSON.stringify(v)); } catch {} },
 };
 
-// Mesmo par de tempos gráficos do bot: estrutura 1h/4h/1D e liquidez sempre em 5m
+// Tempos gráficos: estrutura 1h/4h/1D e liquidez sempre em 5m
 const TF_SEC = { "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
 const HTF = { "5m": "1h", "15m": "4h", "1h": "1d", "4h": "1d" };
 const REFRESH = 20;
@@ -662,7 +661,7 @@ function render(fit) {
   const K = theme(), c = D.all, last = D.closed[D.closed.length - 1], px = D.live;
   const pr = D.prec ?? precFor(px), off = -3 * 3600, T = (t) => t + off, { st, lq, wv, v } = R, t = wv.active;
   chart.applyOptions({ localization: { locale: "pt-BR", priceFormatter: (p) => fmt(p, pr) } });
-  document.title = `${D.name} ${fmt(px, pr)} · Gemini Neon`;
+  document.title = `${D.name} ${fmt(px, pr)} · Painel`;
 
   // cabeçalho
   $("sym").textContent = D.name;
