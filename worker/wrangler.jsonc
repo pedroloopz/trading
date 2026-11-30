@@ -1,0 +1,7 @@
+// Configuração da ponte para o Cloudflare Workers (deploy pelo GitHub)
+{
+  "name": "gemini-neon-ponte",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true
+}
