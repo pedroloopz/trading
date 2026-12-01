@@ -197,7 +197,8 @@ a{color:var(--acc)}
       <label class="f">Banca (US$)<input type="number" id="pBal" min="10" step="50"></label>
       <label class="f">Risco por trade 15m/1h (%)<input type="number" id="pRisk" min="0.1" max="10" step="0.05"></label>
       <label class="f">Risco por trade 5m (%)<input type="number" id="pRisk5" min="0.1" max="10" step="0.05"></label>
-      <label class="f">Alavancagem máxima (x)<input type="number" id="pLev" min="1" max="125" step="1"></label>
+      <label class="f">Alavancagem máx. 15m/1h (x)<input type="number" id="pLev" min="1" max="125" step="1"></label>
+      <label class="f">Alavancagem máx. 5m (x)<input type="number" id="pLev5" min="1" max="125" step="1"></label>
       <label class="f">Máx. trades simultâneos<input type="number" id="pSlots" min="1" max="15" step="1"></label>
       <label class="f">Período das ondas<input type="number" id="pPer" min="5" max="50" step="1"></label>
       <label class="f">Multiplicador da banda<input type="number" id="pMult" min="0.8" max="6" step="0.1"></label>
@@ -549,7 +550,7 @@ const store = {
 const TF_SEC = { "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
 const HTF = { "5m": "1h", "15m": "4h", "1h": "1d", "4h": "1d" };
 const REFRESH = 20;
-const DEF = { bal: 1200, risk: 1.0, risk5: 0.5, lev: 20, slots: 15, per: 14, mult: 2.5, step: 2, sl: 1.6 };
+const DEF = { bal: 1200, risk: 1.0, risk5: 0.5, lev: 20, lev5: 50, slots: 15, per: 14, mult: 2.5, step: 2, sl: 1.6 };
 const P = { ...DEF, ...store.get("params2", {}) }; // params2: padrões novos iguais ao bot
 const OV = { band: true, liq: true, struct: false, ...store.get("ov", {}) };
 const DEFAULT_API = "https://gemini-neon-ponte.pedroloopz.workers.dev";
@@ -692,7 +693,7 @@ function lot(entry, stop, sym, tf) {
   const distF = Math.max(Math.abs(entry - stop), 1e-12) / entry;
   const notionalTarget = target / distF;
   const levNeeded = Math.max(1, Math.ceil(notionalTarget / slotCap));
-  let lev = Math.max(1, Math.min(levNeeded, P.lev, LEV_OVERRIDES[sym] || Infinity));
+  let lev = Math.max(1, Math.min(levNeeded, tf === "5m" ? P.lev5 : P.lev, LEV_OVERRIDES[sym] || Infinity));
   while (lev > 1 && (1 / lev - MMR) < LIQ_RATIO * distF) lev--; // trava de liquidação
   const notional0 = Math.min(notionalTarget, lev * slotCap);
   // Arredonda para as casas e o mínimo do contrato na BingX (3 parciais 33/33/34)
@@ -959,7 +960,7 @@ document.querySelectorAll("[data-ov]").forEach((b) => {
 });
 
 // parâmetros
-const FIELDS = { pBal: "bal", pRisk: "risk", pRisk5: "risk5", pLev: "lev", pSlots: "slots", pPer: "per", pMult: "mult", pStep: "step", pSl: "sl" };
+const FIELDS = { pBal: "bal", pRisk: "risk", pRisk5: "risk5", pLev: "lev", pLev5: "lev5", pSlots: "slots", pPer: "per", pMult: "mult", pStep: "step", pSl: "sl" };
 const fill = () => Object.entries(FIELDS).forEach(([id, k]) => ($(id).value = P[k]));
 fill();
 Object.entries(FIELDS).forEach(([id, k]) => $(id).addEventListener("input", () => {
