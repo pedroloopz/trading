@@ -925,4 +925,4 @@ setInterval(() => { if (API && !document.hidden) scanBest(); else renderBest(); 
   scanBest();
 })();
 }
-</script><script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script></body></html>
+</script><script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});</script></body></html>
