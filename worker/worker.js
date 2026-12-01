@@ -9,6 +9,7 @@ const ROUTES = {
   "/contracts": { path: "/openApi/swap/v2/quote/contracts", params: [], ttl: 3600 },
   "/klines": { path: "/openApi/swap/v3/quote/klines", params: ["symbol", "interval", "limit"], ttl: 10 },
   "/ticker": { path: "/openApi/swap/v2/quote/ticker", params: ["symbol"], ttl: 5 },
+  "/premium": { path: "/openApi/swap/v2/quote/premiumIndex", params: ["symbol"], ttl: 60 },
 };
 const INTERVALS = new Set(["1m", "5m", "15m", "30m", "1h", "4h", "1d"]);
 

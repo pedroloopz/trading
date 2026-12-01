@@ -150,7 +150,7 @@ a{color:var(--acc)}
   <div class="seg" id="tfs" role="group" aria-label="Tempo gráfico">
     <button data-tf="5m">5m</button><button data-tf="15m">15m</button><button data-tf="1h">1h</button><button data-tf="4h">4h</button>
   </div>
-  <section class="best" aria-label="Melhores notas agora"><div class="best-h"><b>Melhores notas agora</b><span id="bestMeta"></span><button class="link" id="bestRe">Reescanear</button></div><div class="best-row" id="best"></div></section>
+  <section class="best" aria-label="Melhores notas agora"><div class="best-h"><b>Melhores notas agora</b><span id="bestMeta"></span><button class="link" id="bestAlert" aria-pressed="false">Avisar A+</button><button class="link" id="bestRe" style="margin-left:0">Reescanear</button></div><div class="best-row" id="best"></div></section>
   <p class="src" id="srcLine"></p>
 </header>
 
@@ -594,15 +594,16 @@ async function klines(sym, tf, limit, signal) {
 const closedOnly = (c, step) => c.filter((b) => b.time + step <= Date.now() / 1000);
 
 async function loadContracts() {
-  const cached = store.get("contracts", null);
+  const cached = store.get("contracts2", null);
   if (cached && Date.now() - cached.at < 864e5) C = cached.map;
   else {
     const d = await api("/contracts");
     C = {};
     d.filter((x) => x.status === 1 && x.currency === "USDT").forEach((x) => {
-      C[x.symbol] = { name: (x.displayName || x.symbol).replace(/-USDT$/, ""), prec: +x.pricePrecision };
+      C[x.symbol] = { name: (x.displayName || x.symbol).replace(/-USDT$/, ""), prec: +x.pricePrecision,
+        taker: (+x.takerFeeRate || 0.0005) * 100, minQty: +x.tradeMinQuantity || 0, qPrec: +x.quantityPrecision || 0 };
     });
-    store.set("contracts", { at: Date.now(), map: C });
+    store.set("contracts2", { at: Date.now(), map: C });
   }
 }
 
@@ -633,18 +634,23 @@ async function fetchData(fit) {
   try {
     const hKey = symbol + htf;
     const needH = htfCache.key !== hKey || Date.now() - htfCache.at > 300000;
-    const [main, liq, hc] = await Promise.all([
+    const [main, liq, hc, tkr, prem] = await Promise.all([
       klines(symbol, tf, 1000, ctrl.signal),
       tf === "5m" ? null : klines(symbol, "5m", 400, ctrl.signal),
       needH ? klines(symbol, htf, 300, ctrl.signal) : htfCache.data,
+      api(`/ticker?symbol=${encodeURIComponent(symbol)}`, ctrl.signal).catch(() => null),
+      api(`/premium?symbol=${encodeURIComponent(symbol)}`, ctrl.signal).catch(() => null),
     ]);
+    const bid = +tkr?.bidPrice, ask = +tkr?.askPrice;
+    const spreadPct = bid > 0 && ask >= bid ? ((ask - bid) / ((ask + bid) / 2)) * 100 : null;
+    const fundPct = prem && isFinite(+prem.lastFundingRate) ? +prem.lastFundingRate * 100 : null;
     if (my !== seq) return;
     if (needH) htfCache = { key: hKey, at: Date.now(), data: hc };
     const closed = closedOnly(main, step);
     if (closed.length < 60) throw new Error("poucos candles para esse ativo");
     setData({ all: main, closed, htf: closedOnly(hc, TF_SEC[htf] || 86400), liq: liq ? closedOnly(liq, 300) : closed,
       live: main[main.length - 1].close, symbol, name: nameOf(symbol), tf, step, htfLabel: htf.toUpperCase(),
-      prec: C[symbol]?.prec, source: `BingX perpétuo ${symbol}` }, fit);
+      prec: C[symbol]?.prec, spreadPct, fundPct, source: `BingX perpétuo ${symbol}` }, fit);
     countdown = REFRESH;
   } catch (e) {
     if (e.name === "AbortError" || my !== seq) return;
@@ -676,14 +682,21 @@ function setData(d, fit) {
 }
 const recompute = () => D && setData(D, false);
 
-function lot(entry, stop) {
+function lot(entry, stop, sym) {
   const riskUsd = P.bal * P.risk / 100, dist = Math.max(Math.abs(entry - stop), 1e-12);
   const slotCap = (P.bal * 0.85) / P.slots; // 15% de folga, resto dividido entre os slots
   let qty = riskUsd / dist, margin = (qty * entry) / P.lev; const capped = margin > slotCap;
   if (capped) { margin = slotCap; qty = (margin * P.lev) / entry; }
-  return { qty, margin, notional: qty * entry, risk: qty * dist, capped, slotCap };
+  // Arredonda para as casas e o mínimo do contrato na BingX (3 parciais 33/33/34)
+  const c = C[sym] || {}, dec = Number.isFinite(c.qPrec) ? c.qPrec : null;
+  const down = (q) => (dec == null ? q : Math.floor(q * 10 ** dec + 1e-9) / 10 ** dec);
+  qty = down(qty);
+  const q1 = down(qty * 0.33), q2 = down(qty * 0.33), q3 = down(qty - q1 - q2);
+  const minQ = c.minQty || 0, tooSmall = minQ > 0 && Math.min(q1, q2, q3) < minQ;
+  return { qty, parts: [q1, q2, q3], dec, minQ, tooSmall, margin: (qty * entry) / P.lev, notional: qty * entry, risk: qty * dist, capped, slotCap };
 }
-const fq = (q) => (q >= 100 ? fmt(q, 1) : q >= 1 ? fmt(q, 2) : fmt(q, 4));
+let QDEC = null;
+const fq = (q) => (QDEC != null ? fmt(q, QDEC) : q >= 100 ? fmt(q, 1) : q >= 1 ? fmt(q, 2) : fmt(q, 4));
 
 function render(fit) {
   const K = theme(), c = D.all, last = D.closed[D.closed.length - 1], px = D.live;
@@ -764,16 +777,25 @@ function render(fit) {
     $("tkBody").innerHTML = `<p class="empty">O preço ao vivo já passou do stop (${esc(fmt(stop, pr))}). Não entre: espere a próxima virada.</p>`;
     return renderMore(pr);
   }
-  const risk = Math.abs(px - stop), k = lot(px, stop);
+  const risk = Math.abs(px - stop), k = lot(px, stop, D.symbol);
+  QDEC = k.dec;
+  // Custo em R igual ao bot: 2x taxa taker + spread + funding contra a posição (mínimo 0,01%)
+  const slPct = (risk / px) * 100, takerPct = C[D.symbol]?.taker ?? 0.05, spr = D.spreadPct ?? 0.03;
+  const fundAdv = D.fundPct == null ? null : (s === 1 ? D.fundPct : -D.fundPct);
+  const costPct = 2 * takerPct + spr + Math.max(0.01, fundAdv ?? 0.01), costR = costPct / slPct;
   $("tkSub").textContent = `· ${t.dir === "LONG" ? "compra" : "venda"} a mercado`;
   const rows = [["TP3", t.tp3, t.hit3, 0.34], ["TP2", t.tp2, t.hit2, 0.33], ["TP1", t.tp1, t.hit1, 0.33]].map(([n, p, h, sh]) => {
     const d = s * (p - px), pass = h || d <= 0;
-    return `<tr class="${pass ? "hit" : ""}"><td>${n}</td><td>${fmt(p, pr)}</td><td class="up">${pass ? "—" : pct((d / px) * 100)}</td><td>${pass ? "—" : fmt(d / risk, 1) + "R"}</td><td>${fq(k.qty * sh)}</td></tr>`;
+    const part = n === "TP1" ? k.parts[0] : n === "TP2" ? k.parts[1] : k.parts[2];
+    return `<tr class="${pass ? "hit" : ""}"><td>${n}</td><td>${fmt(p, pr)}</td><td class="up">${pass ? "—" : pct((d / px) * 100)}</td><td>${pass ? "—" : fmt(d / risk - costR, 1) + "R"}</td><td>${fq(part)}</td></tr>`;
   }).join("");
-  $("tkBody").innerHTML = `<table><thead><tr><th>Nível</th><th>Preço</th><th>Dist.</th><th>R:R</th><th>Qtd.</th></tr></thead><tbody>${rows}
+  $("tkBody").innerHTML = `<table><thead><tr><th>Nível</th><th>Preço</th><th>Dist.</th><th>R:R líq.</th><th>Qtd.</th></tr></thead><tbody>${rows}
     <tr class="entry"><td>Entrada</td><td>${fmt(px, pr)}</td><td></td><td></td><td>${fq(k.qty)}</td></tr>
     <tr><td>Stop${t.hit1 ? " (BE)" : ""}</td><td>${fmt(stop, pr)}</td><td class="dn">${pct((-risk / px) * 100)}</td><td>1R</td><td>100%</td></tr></tbody></table>
-    <p class="risk">Risco <b>${usd(k.risk)}</b> · margem <b>${usd(k.margin)}</b> a ${P.lev}x · posição ${usd(k.notional)}${k.capped ? ` · <span style="color:var(--wait)">margem limitada ao teto de ${usd(k.slotCap)} por slot</span>` : ""}<br>
+    <p class="risk">Custos ${costR > 0.2 ? `<b style="color:var(--bear)">${fmt(costR, 2)}R — acima do limite do bot (0,20R)</b>` : `<b>${fmt(costR, 2)}R</b>`}
+    (taxa ${fmt(2 * takerPct, 2)}% · spread ${fmt(spr, 3)}%${D.spreadPct == null ? " estimado" : ""} · funding ${fundAdv == null ? "—" : (fundAdv > 0 ? "paga " : "recebe ") + fmt(Math.abs(fundAdv), 4) + "%/8h"})${fundAdv != null && fundAdv > 0.05 ? ` · <b style="color:var(--bear)">funding caro: o bot não entraria</b>` : ""}<br>
+    ${k.tooSmall ? `<b style="color:var(--bear)">Lote pequeno demais: a BingX exige ${fq(k.minQ)} por ordem e cada parcial fica abaixo disso. Aumente o risco ou use só 1 alvo.</b><br>` : ""}
+    Risco <b>${usd(k.risk)}</b> · margem <b>${usd(k.margin)}</b> a ${P.lev}x · posição ${usd(k.notional)}${k.capped ? ` · <span style="color:var(--wait)">margem limitada ao teto de ${usd(k.slotCap)} por slot</span>` : ""}<br>
     Sinal original em ${fmt(t.entry, pr)} (${esc(when(t.time))}), preço andou ${fmt(t.drift, 1)} ATR desde então.</p>
     <button class="btn" id="btnCopy" style="width:100%">Copiar ordem</button>`;
   $("btnCopy").onclick = async () => {
@@ -834,6 +856,7 @@ async function scanBest(force) {
     await Promise.all([worker(), worker(), worker(), worker()]);
     out.sort((a, b) => GR[b.grade] - GR[a.grade] || b.q - a.q);
     BEST = { tf, at: Date.now(), items: out, busy: false, total: list.length };
+    notifyAplus(out.filter((x) => x.grade === "A+"), tf);
   } catch (e) {
     BEST.busy = false; $("bestMeta").textContent = "falhou: " + e.message; return;
   }
@@ -854,6 +877,38 @@ function renderBest() {
 }
 $("best").addEventListener("click", (e) => { const b = e.target.closest("button[data-sym]"); if (b) open(b.dataset.sym); });
 $("bestRe").onclick = () => scanBest(true);
+
+// ---------- aviso de novo A+ (notificação do celular) ----------
+// Funciona com o app aberto ou em segundo plano (a varredura roda a cada 5 min enquanto ele estiver vivo).
+let ALERT = store.get("alertAplus", false);
+const syncAlertBtn = () => {
+  const ok = "Notification" in window && Notification.permission === "granted";
+  $("bestAlert").setAttribute("aria-pressed", ALERT && ok);
+  $("bestAlert").textContent = ALERT && ok ? "Avisando A+ ✓" : "Avisar A+";
+};
+syncAlertBtn();
+$("bestAlert").onclick = async () => {
+  if (!("Notification" in window)) { $("bestMeta").textContent = "este navegador não permite notificações"; return; }
+  if (ALERT) { ALERT = false; store.set("alertAplus", false); return syncAlertBtn(); }
+  const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission().catch(() => "denied");
+  ALERT = perm === "granted"; store.set("alertAplus", ALERT); syncAlertBtn();
+  if (!ALERT) $("bestMeta").textContent = "notificações bloqueadas — libere nas configurações do app";
+};
+async function notifyAplus(list, tf) {
+  if (!ALERT || !list.length || !("Notification" in window) || Notification.permission !== "granted") return;
+  const seen = store.get("alertSeen", {}), now = Date.now();
+  for (const k of Object.keys(seen)) if (now - seen[k] > 2 * 3600e3) delete seen[k];
+  const fresh = list.filter((x) => !seen[x.sym + tf]);
+  if (!fresh.length) return;
+  fresh.forEach((x) => (seen[x.sym + tf] = now)); store.set("alertSeen", seen);
+  const title = fresh.length === 1 ? `A+ ${nameOf(fresh[0].sym)} · ${fresh[0].dir === "LONG" ? "Compra" : "Venda"} (${tf})` : `${fresh.length} novos A+ (${tf})`;
+  const body = fresh.map((x) => `${nameOf(x.sym)} ${x.dir === "LONG" ? "▲" : "▼"} ${x.q}/100`).join(" · ");
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) await reg.showNotification(title, { body, icon: "icon-192.png", badge: "icon-192.png", tag: "aplus", renotify: true, data: { sym: fresh[0].sym } });
+    else new Notification(title, { body, icon: "icon-192.png" });
+  } catch {}
+}
 
 function open(symbol, tf = cur.tf) {
   if (!API) { $("dlg").showModal(); return; }
@@ -882,7 +937,7 @@ $("wSave").onclick = async () => {
   const u = $("wUrl").value.trim().replace(/\/$/, "");
   if (!/^https:\/\//.test(u)) { $("dErr").textContent = "O endereço precisa começar com https://"; return; }
   const old = API; API = u;
-  try { store.set("contracts", null); await loadContracts(); store.set("worker", u); $("dlg").close(); open(cur.symbol); }
+  try { store.set("contracts2", null); await loadContracts(); store.set("worker", u); $("dlg").close(); open(cur.symbol); }
   catch (e) { API = old; $("dErr").textContent = "Não respondeu: " + e.message; }
 };
 
