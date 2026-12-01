@@ -115,11 +115,19 @@ a{color:var(--acc)}
 .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
 .seg button{min-height:44px;min-width:48px;border:0;background:transparent;font:500 14px "Geist Mono",monospace;color:var(--mute)}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.favs{flex-basis:100%;display:flex;gap:6px;overflow-x:auto;padding:2px 0;scrollbar-width:none}
-.favs::-webkit-scrollbar{display:none}
-.favs button{flex:none;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:99px;background:transparent;font-size:13px;color:var(--mute)}
-.favs button.on{color:var(--ink);border-color:var(--ink)}
-.favs .add{border-style:dashed}
+.best{flex-basis:100%}
+.best-h{display:flex;align-items:baseline;gap:10px;font-size:13px;color:var(--mute);margin-bottom:6px}
+.best-h b{color:var(--ink);font-weight:600;font-size:14px}
+.link{margin-left:auto;border:0;background:none;color:var(--acc);font-size:13px;min-height:32px}
+.best-row{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}
+.best-row::-webkit-scrollbar{display:none}
+.pick{flex:none;display:grid;grid-template-columns:auto auto;gap:0 10px;align-items:center;min-height:52px;padding:6px 12px 6px 6px;border:1px solid var(--line);border-radius:10px;background:var(--panel);text-align:left}
+.pick .g{grid-row:span 2;width:38px;height:38px;display:grid;place-items:center;border-radius:7px;background:var(--soft);font:600 15px "Geist Mono",monospace}
+.pick.aplus .g{background:var(--acc);color:#fff}
+.pick .n{font-weight:600;font-size:14px;white-space:nowrap}
+.pick .d{font-size:12px;color:var(--mute);white-space:nowrap}
+.pick.on{border-color:var(--ink)}
+.best-row .empty{margin:6px 0}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bull);margin-right:6px;vertical-align:middle}
 .dot.off{background:var(--wait)}
 
@@ -142,7 +150,7 @@ a{color:var(--acc)}
   <div class="seg" id="tfs" role="group" aria-label="Tempo gráfico">
     <button data-tf="5m">5m</button><button data-tf="15m">15m</button><button data-tf="1h">1h</button><button data-tf="4h">4h</button>
   </div>
-  <nav class="favs" id="favs" aria-label="Favoritos"></nav>
+  <section class="best" aria-label="Melhores notas agora"><div class="best-h"><b>Melhores notas agora</b><span id="bestMeta"></span><button class="link" id="bestRe">Reescanear</button></div><div class="best-row" id="best"></div></section>
   <p class="src" id="srcLine"></p>
 </header>
 
@@ -540,14 +548,11 @@ const store = {
 const TF_SEC = { "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
 const HTF = { "5m": "1h", "15m": "4h", "1h": "1d", "4h": "1d" };
 const REFRESH = 20;
-const DEF_FAVS = ["NCCOGOLD2USD-USDT", "XRP-USDT", "SOL-USDT", "NCSKNVDA2USD-USDT", "NCSKAMD2USD-USDT", "NCSKSOXL2USD-USDT",
-  "NCSINIKKEI2252USD-USDT", "NCFXAUD2USD-USDT", "NCSKTLT2USD-USDT", "NCSKJPM2USD-USDT", "NCSKLLY2USD-USDT", "NCSKORCL2USD-USDT"];
 const DEF = { bal: 1200, risk: 1.25, lev: 5, slots: 7, per: 14, mult: 2.5, step: 2, sl: 1.6 };
 const P = { ...DEF, ...store.get("params", {}) };
 const OV = { band: true, liq: true, struct: false, ...store.get("ov", {}) };
 const DEFAULT_API = "https://gemini-neon-ponte.pedroloopz.workers.dev";
 let API = store.get("worker", "") || DEFAULT_API;
-let FAVS = store.get("favs", DEF_FAVS);
 let cur = store.get("cur", { symbol: "XRP-USDT", tf: "15m" });
 let C = {}; // contratos BingX: symbol -> {name, prec}
 let D = null, R = null, seq = 0, ctrl = null, countdown = REFRESH, htfCache = { key: "", at: 0, data: null };
@@ -700,7 +705,7 @@ function render(fit) {
     (D.sample ? "" : ` · atualiza em <span id="cd">${countdown}</span>s`) +
     (stale ? ` · <span class="warn">sem negociação há ${esc(age > 5400 ? fmt(age / 3600, 1) + " h" : Math.round(age / 60) + " min")} (mercado fechado?)</span>` : "");
   document.querySelectorAll("#tfs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tf === D.tf));
-  renderFavs();
+  renderBest();
 
   // gráfico
   cs.setData(c.map((b) => ({ ...b, time: T(b.time) })));
@@ -795,21 +800,60 @@ function renderMore(pr) {
   $("statsNote").textContent = `Alvos atingidos: TP1 ${b.tp1} · TP2 ${b.tp2} · TP3 ${b.tp3} · stops ${b.stops}. Reversões de liquidez: ${lq.revWinRate == null ? "sem amostra" : fmt(lq.revWinRate, 0) + "% de acerto em " + lq.revClosed}. Só ${D.closed.length} candles — serve de contexto, não de prova da estratégia.`;
 }
 
-// ---------- favoritos ----------
-function renderFavs() {
-  const on = D && !D.sample ? D.symbol : "";
-  const isFav = FAVS.includes(cur.symbol);
-  $("favs").innerHTML = FAVS.map((s) => `<button data-sym="${esc(s)}" class="${s === on ? "on" : ""}">${esc(nameOf(s))}</button>`).join("") +
-    (API ? `<button class="add" id="favToggle">${isFav ? "Tirar dos favoritos" : "Adicionar aos favoritos"}</button>` : "");
-}
-$("favs").addEventListener("click", (e) => {
-  const b = e.target.closest("button"); if (!b) return;
-  if (b.id === "favToggle") {
-    FAVS = FAVS.includes(cur.symbol) ? FAVS.filter((s) => s !== cur.symbol) : [...FAVS, cur.symbol];
-    store.set("favs", FAVS); renderFavs(); return;
+// ---------- melhores notas agora (scanner) ----------
+// Varre os perpétuos mais negociados da BingX (cripto + ações/commodities/índices) no tempo gráfico
+// escolhido e ordena como o bot: nota -> qualidade -> R:R de agora. Prévia: estrutura e liquidez
+// vêm do próprio tempo gráfico (1 pedido por ativo); ao tocar, o painel completo é carregado.
+const SCAN_EVERY = 5 * 60 * 1000, N_CRYPTO = 14, N_OTHER = 12;
+let BEST = { tf: null, at: 0, items: [], busy: false };
+const GR = { "A+": 3, B: 2, C: 1 };
+async function scanBest(force) {
+  if (!API || BEST.busy) return;
+  const tf = cur.tf;
+  if (!force && BEST.tf === tf && Date.now() - BEST.at < SCAN_EVERY) return renderBest();
+  BEST.busy = true; $("bestMeta").textContent = "escaneando…";
+  try {
+    const tk = (await api("/ticker")).filter((x) => /-USDT$/.test(x.symbol) && C[x.symbol]).sort((a, b) => +b.quoteVolume - +a.quoteVolume);
+    const crypto = tk.filter((x) => !x.symbol.startsWith("NC")).slice(0, N_CRYPTO), other = tk.filter((x) => x.symbol.startsWith("NC")).slice(0, N_OTHER);
+    const list = [...crypto, ...other].map((x) => x.symbol), out = [], step = TF_SEC[tf];
+    let i = 0;
+    const worker = async () => {
+      while (i < list.length) {
+        const sym = list[i++];
+        try {
+          const c = closedOnly(await klines(sym, tf, 1000), step);
+          if (c.length < 120) continue;
+          const htf = Engine.resample(c, step <= 300 ? 3600 : step <= 900 ? 14400 : 86400);
+          const r = Engine.run(c, htf, { wavePeriod: P.per, waveMult: P.mult, tpStep: P.step, slMax: P.sl, swingHtf: 5, swingLiq: 5, liqRange: 0.01 });
+          const t = r.wv.active;
+          if (!t || t.hit1) continue; // TP1 já batido: não é mais entrada
+          out.push({ sym, grade: r.v.grade, q: r.v.quality, dir: t.dir, action: r.v.action, rr: r.v.checks[1].label });
+        } catch {}
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    out.sort((a, b) => GR[b.grade] - GR[a.grade] || b.q - a.q);
+    BEST = { tf, at: Date.now(), items: out, busy: false, total: list.length };
+  } catch (e) {
+    BEST.busy = false; $("bestMeta").textContent = "falhou: " + e.message; return;
   }
-  open(b.dataset.sym);
-});
+  renderBest();
+}
+function renderBest() {
+  if (!$("best")) return;
+  if (!API) { $("best").innerHTML = `<p class="empty small">Disponível com a ponte BingX ligada.</p>`; $("bestMeta").textContent = ""; return; }
+  if (BEST.busy) return;
+  if (BEST.tf !== cur.tf) { $("bestMeta").textContent = ""; return; }
+  const mins = Math.round((Date.now() - BEST.at) / 60000);
+  $("bestMeta").textContent = `${BEST.tf} · ${BEST.total} ativos mais negociados · ${mins < 1 ? "agora" : "há " + mins + " min"}`;
+  const items = BEST.items.slice(0, 12);
+  $("best").innerHTML = items.length ? items.map((it) => `<button class="pick${it.grade === "A+" ? " aplus" : ""}${D && it.sym === D.symbol ? " on" : ""}" data-sym="${esc(it.sym)}" title="${esc(it.action)}">
+      <span class="g">${esc(it.grade)}</span><span class="n">${esc(nameOf(it.sym))} <span class="${it.dir === "LONG" ? "up" : "dn"}">${it.dir === "LONG" ? "▲" : "▼"}</span></span>
+      <span class="d">${it.dir === "LONG" ? "Compra" : "Venda"} · ${it.q}/100</span></button>`).join("")
+    : `<p class="empty small">Nenhum trade aberto entre os mais negociados agora.</p>`;
+}
+$("best").addEventListener("click", (e) => { const b = e.target.closest("button[data-sym]"); if (b) open(b.dataset.sym); });
+$("bestRe").onclick = () => scanBest(true);
 
 function open(symbol, tf = cur.tf) {
   if (!API) { $("dlg").showModal(); return; }
@@ -827,7 +871,7 @@ $("search").addEventListener("submit", (e) => {
   if (!sym) { $("srcLine").innerHTML = `<span class="warn">Não achei “${esc($("q").value)}” nos perpétuos da BingX.</span>`; return; }
   $("q").value = ""; $("q").blur(); open(sym);
 });
-document.querySelectorAll("#tfs button").forEach((b) => (b.onclick = () => open(cur.symbol, b.dataset.tf)));
+document.querySelectorAll("#tfs button").forEach((b) => (b.onclick = () => { open(cur.symbol, b.dataset.tf); scanBest(); }));
 
 // ---------- ponte ----------
 $("wUrl").value = API;
@@ -869,7 +913,8 @@ setInterval(() => {
   const el = $("cd"); if (el) el.textContent = Math.max(countdown, 0);
   if (countdown <= 0) { countdown = REFRESH; fetchData(false); }
 }, 1000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && API && D && !D.sample) fetchData(false); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && API && D && !D.sample) { fetchData(false); scanBest(); } });
+setInterval(() => { if (API && !document.hidden) scanBest(); else renderBest(); }, 60000);
 
 // início
 (async () => {
@@ -877,6 +922,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && AP
   try { await loadContracts(); } catch (e) { $("srcLine").innerHTML = `<span class="warn">Ponte não respondeu: ${esc(e.message)}</span>`; setData(sample(), true); return; }
   if (!C[cur.symbol]) cur.symbol = "XRP-USDT";
   open(cur.symbol, cur.tf);
+  scanBest();
 })();
 }
 </script><script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script></body></html>
